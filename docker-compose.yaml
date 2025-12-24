@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  ml-service:
+    build: .
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./data/models:/app/data/models
+      - ./data/parquet:/app/data/parquet
+      - ./mlruns:/app/mlruns
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MINIO_ENDPOINT=host.docker.internal:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=${MINIO_BUCKET:-tictactoe-dvc}
+      - MINIO_SECURE=false
+    depends_on:
+      - mlflow
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlruns:/mlruns
+      - ./mlflow_data:/mlflow
+    environment:
+      - AWS_ACCESS_KEY_ID=${MINIO_ACCESS_KEY:-minioadmin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_SECRET_KEY:-minioadmin}
+    command: >
+      mlflow server
+      --backend-store-uri /mlruns
+      --default-artifact-root /mlruns
+      --host 0.0.0.0
+      --port 5000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  mlruns:
+  mlflow_data:

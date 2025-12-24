@@ -1,0 +1,17 @@
+.venv/
+venv/
+ENV/
+env/
+pip-wheel-metadata/
+.idea/
+docker-compose.override.yml
+*.log
+data/models/*.h5
+data/models/.ipynb_checkpoints/
+data/parquet/
+data/*.parquet
+mlruns/
+mlflow_data/
+.env
+.env.local
+.env.*.local
