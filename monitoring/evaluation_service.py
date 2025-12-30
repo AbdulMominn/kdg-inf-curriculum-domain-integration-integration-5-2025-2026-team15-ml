@@ -180,8 +180,7 @@ def play_game(player_x: str, player_o: str, x_skill: str = "medium", o_skill: st
                             break
                     if not found:
                         raise ValueError("No empty cells")
-            else:  # human or random
-                # Random move for simulation
+            else:  
                 empty_cells = [(r, c) for r in range(3) for c in range(3) if board[r][c] == ""]
                 if not empty_cells:
                     break
@@ -257,19 +256,17 @@ def main():
             game_result = play_game(player_x, player_o, x_skill, o_skill)
             all_games.append(game_result)
 
-            # Update summary stats
             winner = game_result["winner"]
             if winner == "DRAW":
                 summary_stats["draws"] += 1
             elif winner is None:
-                # Game incomplete or error
-                summary_stats["draws"] += 1  # Count as draw for stats
+                summary_stats["draws"] += 1  
             elif (winner == "X" and player_x == "mcts") or (winner == "O" and player_o == "mcts"):
                 summary_stats["mcts_wins"] += 1
             elif (winner == "X" and player_x == "ml") or (winner == "O" and player_o == "ml"):
                 summary_stats["ml_wins"] += 1
 
-            # Log detailed move analysis
+            
             for move in game_result["moves"]:
                 log_data = {
                     "game_id": game_idx,
@@ -294,7 +291,6 @@ def main():
 
                 wandb.log(log_data)
 
-            # Log game outcome
             wandb.log({
                 f"game_{game_idx}/winner": winner,
                 f"game_{game_idx}/total_moves": game_result["total_moves"],
@@ -304,7 +300,6 @@ def main():
             game_idx += 1
             time.sleep(0.2)
 
-    # Calculate and log summary statistics
     total_games = len(all_games)
     wandb.log({
         "summary/total_games": total_games,
@@ -317,7 +312,7 @@ def main():
             summary_stats["ml_avg_response_time"]) if summary_stats["ml_avg_response_time"] else 0,
     })
 
-    # Save detailed CSV report
+
     csv_path = REPORTS_DIR / f"evaluation_comprehensive_{int(time.time())}.csv"
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         fieldnames = ["game_id", "player_x", "player_o", "winner", "total_moves", "move_details"]
@@ -333,11 +328,11 @@ def main():
                 "move_details": json.dumps(game["moves"])
             })
 
-    print(f"📊 Report saved to {csv_path}")
+    print(f" Report saved to {csv_path}")
     wandb.save(str(csv_path))
     wandb.finish()
 
-    print(f"\n✅ Evaluation complete!")
+    print(f"\n Evaluation complete!")
     print(
         f"MCTS wins: {summary_stats['mcts_wins']}, ML wins: {summary_stats['ml_wins']}, Draws: {summary_stats['draws']}")
 

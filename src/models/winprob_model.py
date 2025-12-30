@@ -29,7 +29,7 @@ class WinProbModel:
                 normalized[i] = 1.0 if player_mark == 'O' else -1.0
         return normalized
 
-    # For WinProbModel - Fix prepare_data method
+    
     def prepare_data(self, df: pd.DataFrame):
         X, y = [], []
         
@@ -52,14 +52,13 @@ class WinProbModel:
             player_mark = row['player_mark']
             normalized = self._normalize_to_perspective(board, player_mark)
 
-            # CRITICAL FIX: Use MCTS Q-value instead of game winner
+          
             if has_q_value and not pd.isna(row['best_q_value']):
-                # Q-value represents win probability from current player's perspective
+               
                 outcome = float(row['best_q_value'])
-                # Clip to valid probability range
+              
                 outcome = max(0.0, min(1.0, outcome))
             else:
-                # Fallback to game outcome (suboptimal but better than skipping)
                 if row['winner'] is None or pd.isna(row['winner']):
                     outcome = 0.5
                 elif row['winner'] == player_mark:
@@ -84,10 +83,8 @@ class WinProbModel:
         return np.array(X), y_array
 
     def _parse_board(self, board_data) -> np.ndarray:
-        # If it's a string representation, parse it
         if isinstance(board_data, str):
             import re
-            # Extract X, O, or empty cells from string like "[[ ,  ,  ], [ , X,  ], [ ,  ,  ]]"
             cells = re.findall(r'[XO]|\s,', board_data.replace('[', '').replace(']', ''))
             board = []
             for cell in cells:
@@ -100,7 +97,7 @@ class WinProbModel:
                     board.append(0.0)
             return np.array(board[:9], dtype=np.float32)
         
-        # Original parsing logic
+   
         if isinstance(board_data, np.ndarray):
             board = board_data.flatten()
         else:
