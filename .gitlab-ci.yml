@@ -1,0 +1,37 @@
+# yaml
+image: docker:20.10.16
+services:
+  - name: docker:20.10.16-dind
+    command: ["--registry-mirror", ""]
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: ""
+  IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+
+stages:
+  - build
+  - publish
+
+before_script:
+  - docker info
+  - echo "Logging into GitLab Container Registry"
+  - docker login -u "$CI_REGISTRY_USER" -p "$CI_JOB_TOKEN" "$CI_REGISTRY"
+
+build:
+  stage: build
+  script:
+    - docker build -t "$IMAGE" -f Dockerfile .
+    - docker push "$IMAGE"
+  only:
+    - main
+  tags: []
+
+publish_latest:
+  stage: publish
+  script:
+    - docker tag "$IMAGE" "$CI_REGISTRY_IMAGE:latest"
+    - docker push "$CI_REGISTRY_IMAGE:latest"
+  only:
+    - main
+  when: on_success
