@@ -2,7 +2,10 @@ version: '3.8'
 
 services:
   ml-service:
-    build: .
+    image: ml-service:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "8001:8000"
     volumes:
@@ -16,8 +19,12 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
       - MINIO_BUCKET=${MINIO_BUCKET:-tictactoe-dvc}
       - MINIO_SECURE=false
+      - WANDB_API_KEY=${WANDB_API_KEY}
+      - WANDB_PROJECT=${WANDB_PROJECT:-tictactoe-eval}
     depends_on:
       - mlflow
+    networks:
+      - tictactoe-shared-net
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -40,6 +47,24 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  evaluation-service:
+    build: .
+    container_name: evaluation-service
+    command: tail -f /dev/null
+    environment:
+      - WANDB_API_KEY=${WANDB_API_KEY}
+      - TICTACTOE_URL=http://tictactoe-api:8000
+      - AI_MCTS_URL=http://ai-service:8080
+      - ML_API_URL=http://ml-service:8000
+    depends_on:
+      - ml-service
+    networks:
+      - tictactoe-shared-net
+
 volumes:
   mlruns:
   mlflow_data:
+
+networks:
+  tictactoe-shared-net:
+    external: true

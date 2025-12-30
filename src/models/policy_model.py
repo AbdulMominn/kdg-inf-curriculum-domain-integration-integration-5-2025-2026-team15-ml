@@ -20,37 +20,70 @@ class PolicyModel:
                 # If load fails, keep None (training can build a new one)
                 self.model = None
 
+    def _normalize_to_perspective(self, board: np.ndarray, player_mark: str) -> np.ndarray:
+        normalized = np.zeros(9, dtype=np.float32)
+        for i in range(9):
+            if board[i] == 1.0:  # X
+                normalized[i] = 1.0 if player_mark == 'X' else -1.0
+            elif board[i] == -1.0:  # O
+                normalized[i] = 1.0 if player_mark == 'O' else -1.0
+        return normalized
+
+    # For PolicyModel - Use MCTS policy distribution
     def prepare_data(self, df: pd.DataFrame):
         X = []
         y = []
         for _, row in df.iterrows():
             board = self._parse_board(row['board_state_before'])
-            player = 1 if row['player_mark'] == 'X' else -1
+            player_mark = row['player_mark']
+            normalized = self._normalize_to_perspective(board, player_mark)
+            
+            # Use the actual move made (from MCTS)
             move_idx = int(row['row_position']) * 3 + int(row['col_position'])
-            X.append(np.concatenate([board, [player]]))
+            
+            X.append(normalized)
             y.append(move_idx)
+
         return np.array(X), np.array(y)
 
     def _parse_board(self, board_data) -> np.ndarray:
+        # If it's a string representation, parse it
+        if isinstance(board_data, str):
+            import re
+            # Extract X, O, or empty cells from string like "[[ ,  ,  ], [ , X,  ], [ ,  ,  ]]"
+            cells = re.findall(r'[XO]|\s,', board_data.replace('[', '').replace(']', ''))
+            board = []
+            for cell in cells:
+                cell = cell.strip().strip(',')
+                if cell == 'X':
+                    board.append(1.0)
+                elif cell == 'O':
+                    board.append(-1.0)
+                else:
+                    board.append(0.0)
+            return np.array(board[:9], dtype=np.float32)
+        
+        # Original parsing logic
         if isinstance(board_data, np.ndarray):
             board = board_data.flatten()
         else:
             board = np.array(board_data).flatten()
+        
         numeric = np.zeros(9, dtype=np.float32)
         for i in range(min(len(board), 9)):
             cell = board[i]
-            if isinstance(cell, (np.ndarray, list)):
-                cell = cell[0] if len(cell) > 0 else ''
+            while isinstance(cell, (np.ndarray, list)) and len(cell) > 0:
+                cell = cell[0]
             cell_str = str(cell).strip().upper()
-            if cell_str == 'X' or cell_str == '1':
+            if cell_str == 'X':
                 numeric[i] = 1.0
-            elif cell_str == 'O' or cell_str == '-1':
+            elif cell_str == 'O':
                 numeric[i] = -1.0
         return numeric
 
     def build_model(self):
         model = Sequential([
-            Dense(128, activation='relu', input_shape=(10,)),
+            Dense(128, activation='relu', input_shape=(9,)),
             Dropout(0.3),
             Dense(64, activation='relu'),
             Dropout(0.3),
@@ -93,19 +126,17 @@ class PolicyModel:
             mlflow.keras.log_model(self.model, "model")
         return test_acc
 
-    def predict_probs(self, board: list[list[str]]):
+    def predict_probs(self, board: list[list[str]], turn: str):
         if self.model is None:
             raise RuntimeError("Model not loaded. Train or provide model_path.")
-        x = self._parse_board(board)
-        # default turn unknown in single-board API usage; assume X if missing
-        if x.shape[0] == 9:
-            # append player=1 (X) if user didn't include player; API callers should include player separately
-            x = np.concatenate([x, [1.0]])
-        x = x.reshape(1, -1)
-        probs = self.model.predict(x, verbose=0).flatten()
+
+        raw_board = self._parse_board(board)
+        normalized = self._normalize_to_perspective(raw_board, turn)
+
+        probs = self.model.predict(normalized.reshape(1, -1), verbose=0).flatten()
         return probs
 
-    def predict_move(self, board: list[list[str]]):
-        probs = self.predict_probs(board)
+    def predict_move(self, board: list[list[str]], turn: str):
+        probs = self.predict_probs(board, turn)
         idx = int(np.argmax(probs))
         return (idx // 3, idx % 3)

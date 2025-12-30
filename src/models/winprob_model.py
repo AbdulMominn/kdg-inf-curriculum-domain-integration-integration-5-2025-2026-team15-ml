@@ -2,6 +2,7 @@
 from typing import Optional, Dict
 import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
 from tensorflow.keras.models import Sequential, load_model
 from tensorflow.keras.layers import Dense, Dropout
@@ -19,27 +20,92 @@ class WinProbModel:
             except Exception:
                 self.model = None
 
+    def _normalize_to_perspective(self, board: np.ndarray, player_mark: str) -> np.ndarray:
+        normalized = np.zeros(9, dtype=np.float32)
+        for i in range(9):
+            if board[i] == 1.0:  # X
+                normalized[i] = 1.0 if player_mark == 'X' else -1.0
+            elif board[i] == -1.0:  # O
+                normalized[i] = 1.0 if player_mark == 'O' else -1.0
+        return normalized
+
+    # For WinProbModel - Fix prepare_data method
     def prepare_data(self, df: pd.DataFrame):
-        X = []
-        y = []
+        X, y = [], []
+        
+        print(f"\n🔍 Analyzing training data...")
+        print(f"Total rows: {len(df)}")
+        print(f"Available columns: {list(df.columns)[:10]}...")  # Show first 10
+        
+        # Check if we have MCTS evaluation data
+        has_q_value = 'best_q_value' in df.columns
+        print(f"Has MCTS Q-values: {has_q_value}")
+        
+        if has_q_value:
+            q_values = df['best_q_value'].dropna()
+            print(f"Q-value stats: min={q_values.min():.3f}, max={q_values.max():.3f}, mean={q_values.mean():.3f}")
+            print(f"Rows with Q-values: {len(q_values)}/{len(df)}")
+        
+        skipped = 0
         for _, row in df.iterrows():
             board = self._parse_board(row['board_state_before'])
-            player = 1 if row['player_mark'] == 'X' else -1
-            if row['winner'] is None or pd.isna(row['winner']):
-                outcome = 0
-            elif (row['winner'] == 'X' and player == 1) or (row['winner'] == 'O' and player == -1):
-                outcome = 1
+            player_mark = row['player_mark']
+            normalized = self._normalize_to_perspective(board, player_mark)
+
+            # CRITICAL FIX: Use MCTS Q-value instead of game winner
+            if has_q_value and not pd.isna(row['best_q_value']):
+                # Q-value represents win probability from current player's perspective
+                outcome = float(row['best_q_value'])
+                # Clip to valid probability range
+                outcome = max(0.0, min(1.0, outcome))
             else:
-                outcome = 0
-            X.append(np.concatenate([board, [player]]))
+                # Fallback to game outcome (suboptimal but better than skipping)
+                if row['winner'] is None or pd.isna(row['winner']):
+                    outcome = 0.5
+                elif row['winner'] == player_mark:
+                    outcome = 1.0
+                else:
+                    outcome = 0.0
+                skipped += 1
+
+            X.append(normalized)
             y.append(outcome)
-        return np.array(X), np.array(y)
+        
+        print(f"✓ Prepared {len(X)} training samples")
+        if skipped > 0:
+            print(f"⚠ {skipped}/{len(df)} rows used game outcome fallback (no Q-value)")
+        
+        y_array = np.array(y)
+        print(f"Label distribution:")
+        print(f"  Win (0.7-1.0): {(y_array > 0.7).sum()}")
+        print(f"  Balanced (0.3-0.7): {((y_array >= 0.3) & (y_array <= 0.7)).sum()}")
+        print(f"  Loss (0.0-0.3): {(y_array < 0.3).sum()}")
+        
+        return np.array(X), y_array
 
     def _parse_board(self, board_data) -> np.ndarray:
+        # If it's a string representation, parse it
+        if isinstance(board_data, str):
+            import re
+            # Extract X, O, or empty cells from string like "[[ ,  ,  ], [ , X,  ], [ ,  ,  ]]"
+            cells = re.findall(r'[XO]|\s,', board_data.replace('[', '').replace(']', ''))
+            board = []
+            for cell in cells:
+                cell = cell.strip().strip(',')
+                if cell == 'X':
+                    board.append(1.0)
+                elif cell == 'O':
+                    board.append(-1.0)
+                else:
+                    board.append(0.0)
+            return np.array(board[:9], dtype=np.float32)
+        
+        # Original parsing logic
         if isinstance(board_data, np.ndarray):
             board = board_data.flatten()
         else:
             board = np.array(board_data).flatten()
+        
         numeric = np.zeros(9, dtype=np.float32)
         for i in range(min(len(board), 9)):
             cell = board[i]
@@ -54,7 +120,7 @@ class WinProbModel:
 
     def build_model(self):
         model = Sequential([
-            Dense(128, activation='relu', input_shape=(10,)),
+            Dense(128, activation='relu', input_shape=(9,)),
             Dropout(0.3),
             Dense(64, activation='relu'),
             Dropout(0.3),
@@ -88,7 +154,11 @@ class WinProbModel:
             test_loss, test_acc = self.model.evaluate(X_test, y_test, verbose=0)
             y_pred_proba = self.model.predict(X_test, verbose=0).flatten()
             from sklearn.metrics import roc_auc_score
-            auc = roc_auc_score(y_test, y_pred_proba) if len(np.unique(y_test)) > 1 else 0.0
+            binary_mask = (y_test == 0.0) | (y_test == 1.0)
+            if binary_mask.sum() > 0 and len(np.unique(y_test[binary_mask])) > 1:
+                auc = roc_auc_score(y_test[binary_mask], y_pred_proba[binary_mask])
+            else:
+                auc = 0.0
             mlflow.log_metrics({
                 "test_loss": test_loss,
                 "test_accuracy": test_acc,
@@ -101,20 +171,15 @@ class WinProbModel:
             mlflow.keras.log_model(self.model, "model")
         return test_acc, auc
 
-    # Prediction helper used by API
     def predict_probs(self, board: list[list[str]], turn: str):
         if self.model is None:
-            raise RuntimeError("Model not loaded. Train or provide model_path.")
-        x = self._parse_board(board)
-        player = 1 if (str(turn).upper() == 'X') else -1
-        x = np.concatenate([x, [player]]).reshape(1, -1)
-        p_current = float(self.model.predict(x, verbose=0).flatten()[0])
-        # Interpret model output as probability current player wins.
-        if player == 1:
-            p_X = p_current
-            p_O = 1.0 - p_current
+            raise RuntimeError("Model not loaded.")
+
+        raw_board = self._parse_board(board)
+        normalized = self._normalize_to_perspective(raw_board, turn)
+        p_current = float(self.model.predict(normalized.reshape(1, -1), verbose=0)[0][0])
+
+        if turn.upper() == 'X':
+            return {"X_wins": p_current, "O_wins": 1.0 - p_current, "draw": 0.0}
         else:
-            p_O = p_current
-            p_X = 1.0 - p_current
-        draw = max(0.0, 1.0 - (p_X + p_O))  # likely 0.0 given binary framing
-        return {"X_wins": float(p_X), "O_wins": float(p_O), "draw": float(draw)}
+            return {"X_wins": 1.0 - p_current, "O_wins": p_current, "draw": 0.0}

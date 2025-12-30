@@ -16,11 +16,13 @@ def batch_predict(boards: list[PredictRequest], request: Request):
 
     results = []
     for board_req in boards:
-        policy_pred = policy_model.predict_probs(board_req.board)
+        # Pass turn parameter
+        policy_pred = policy_model.predict_probs(board_req.board, board_req.turn)
         winprob_pred = winprob_model.predict_probs(board_req.board, board_req.turn)
 
         results.append({
             "board": board_req.board,
+            "turn": board_req.turn,
             "policy": policy_pred.tolist(),
             "win_probability": winprob_pred
         })
@@ -39,19 +41,17 @@ def export_predictions(boards: list[PredictRequest], request: Request):
     output = io.StringIO()
     writer = csv.writer(output)
 
-    # Header
     writer.writerow([
         'board_state', 'turn', 'best_move', 'confidence',
         'win_prob_current', 'win_prob_opponent'
     ])
 
-    # Data
     for board_req in boards:
-        move = policy_model.predict_move(board_req.board)
-        probs = policy_model.predict_probs(board_req.board)
+        # Pass turn parameter to both methods
+        move = policy_model.predict_move(board_req.board, board_req.turn)
+        probs = policy_model.predict_probs(board_req.board, board_req.turn)
         winprob = winprob_model.predict_probs(board_req.board, board_req.turn)
 
-        # Map winprob keys to current/opponent depending on the turn
         turn_up = str(board_req.turn).upper()
         if turn_up == "X":
             win_prob_current = float(winprob.get("X_wins", 0.0))
@@ -77,6 +77,7 @@ def export_predictions(boards: list[PredictRequest], request: Request):
     )
 
 
+
 @router.post("/predict/policy", response_model=PolicyResponse)
 def predict_policy(req: PredictRequest, request: Request):
     """Predict best move policy"""
@@ -84,8 +85,8 @@ def predict_policy(req: PredictRequest, request: Request):
         model = request.app.state.policy_model
         if model is None:
             raise RuntimeError("Policy model not loaded")
-        probs = model.predict_probs(req.board)
-        move = model.predict_move(req.board)
+        probs = model.predict_probs(req.board, req.turn)
+        move = model.predict_move(req.board, req.turn)
 
         return PolicyResponse(
             probabilities=probs.tolist(),

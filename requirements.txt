@@ -11,3 +11,4 @@ numpy==1.26.2
 boto3==1.29.7
 python-dotenv==1.0.0
 tensorflow==2.15.0
+wandb==0.15.4

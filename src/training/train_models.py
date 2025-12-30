@@ -118,10 +118,10 @@ def rename_files_for_training(data_dir: Path):
 
             # Identify file type based on columns
             if 'move' in columns and 'board' in columns:
-                new_name = "game_moves.parquet"
+                new_name = "data_1.parquet"
                 print(f"  Identified moves data: {file.name} -> {new_name}")
             elif 'winner' in columns and 'board' in columns:
-                new_name = "game_states.parquet"
+                new_name = "data_1.parquet"
                 print(f"  Identified states data: {file.name} -> {new_name}")
             else:
                 # Use as generic training data
@@ -191,10 +191,10 @@ def rename_files_for_training(data_dir: Path):
 
             # Identify file type based on columns
             if 'move' in columns and 'board' in columns:
-                new_name = "game_moves.parquet"
+                new_name = "data_1.parquet"
                 print(f"  ✓ Identified moves data: {file.name} -> {new_name}")
             elif 'winner' in columns and 'board' in columns:
-                new_name = "game_states.parquet"
+                new_name = "data_1.parquet"
                 print(f"  ✓ Identified states data: {file.name} -> {new_name}")
             else:
                 # Keep as generic - will need inspection
@@ -235,9 +235,9 @@ def train_all_models():
         print("=" * 50)
         policy_model = PolicyModel()
 
-        policy_path = parquet_dir / "game_moves.parquet"
+        policy_path = parquet_dir / "training_data_1.parquet"
         if not policy_path.exists():
-            print(f"⚠ game_moves.parquet not found, using {parquet_files[0].name}")
+            print(f"⚠ gtraining_data_1.parquet not found, using {parquet_files[0].name}")
             policy_path = parquet_files[0]
 
         policy_acc = policy_model.train(str(policy_path))
@@ -247,9 +247,9 @@ def train_all_models():
         print("=" * 50)
         winprob_model = WinProbModel()
 
-        winprob_path = parquet_dir / "game_states.parquet"
+        winprob_path = parquet_dir / "training_data_1.parquet"
         if not winprob_path.exists():
-            print(f"⚠ game_states.parquet not found, using {parquet_files[0].name}")
+            print(f"⚠ training_data_1.parquet not found, using {parquet_files[0].name}")
             winprob_path = parquet_files[0]
 
         winprob_acc, winprob_auc = winprob_model.train(str(winprob_path))
